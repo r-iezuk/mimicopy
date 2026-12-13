@@ -138,6 +138,8 @@ header h1 span{color:var(--acc2)}
 .fbin .s.lab{border-right:0;font-size:12px;color:#bfae95;cursor:default;background:#22150d}
 .fbin .s.lab::before{display:none}
 .fbin .s i{position:relative;z-index:1;width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:700 12px "Space Grotesk",sans-serif}
+.fbin .s.hit i{transform:scale(1.25);background:#fff!important;color:var(--acc)!important}
+.fbin .s i{transition:transform .08s}
 .fbin .s.sel i{background:var(--acc);color:#fff;box-shadow:0 0 0 3px #0005}
 .fbin .s.nut.sel i{background:transparent;border:3px solid var(--acc);color:var(--bone)}
 .fbin .s.x i::after{content:"×";color:#bfae95;font-size:18px}
@@ -345,7 +347,8 @@ function detect(midis){
 let ac=null,fbGain=null,srcGain=null,srcNode=null;const cache=new Map();
 const mixGet=()=>{try{return JSON.parse(localStorage.getItem('mimi-mix')||'null')||{src:80,fb:100}}catch(_){return {src:80,fb:100}}};
 let mix=mixGet();
-function ctx(){if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)();fbGain=ac.createGain();fbGain.connect(ac.destination);srcGain=ac.createGain();srcGain.connect(ac.destination);applyMix()}
+function ctx(){try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(_){}
+  if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)();fbGain=ac.createGain();fbGain.connect(ac.destination);srcGain=ac.createGain();srcGain.connect(ac.destination);applyMix()}
   if(ac.state==='suspended')ac.resume();return ac}
 function routeSrc(){ctx();if(!srcNode){try{srcNode=ac.createMediaElementSource($('#vid'));srcNode.connect(srcGain)}catch(_){}}applyMix()}
 function applyMix(){
@@ -440,11 +443,15 @@ $('#fb').addEventListener('click',e=>{
 const curName=()=>{const ms=board.map((f,s)=>f<0?null:midiOf(s,f)).filter(m=>m!==null);const d=detect(ms);return d?d.name:null};
 function strum(dir=1){const idx=[5,4,3,2,1,0].filter(s=>board[s]>=0);(dir>0?idx:idx.reverse()).forEach((s,i)=>pluck(midiOf(s,board[s]),i*.025,.4))}
 $('#strum').onclick=()=>strum();
+function flash(s,delay){setTimeout(()=>{const el=document.querySelector(`.fbin .s[data-s="${s}"][data-f="${board[s]}"]`);if(!el)return;el.classList.add('hit');setTimeout(()=>el.classList.remove('hit'),160)},delay*1000)}
 $('#arp').onclick=()=>{
-  const used=[5,4,3,2,1,0].filter(s=>board[s]>=0);if(!used.length)return;
-  const low=used[0];const pat=[low,2,1,2,0,2,1,2].map(s=>s===low?s:(board[s]>=0?s:null));
+  const used=[5,4,3,2,1,0].filter(s=>board[s]>=0);
+  if(!used.length){$('#chordSub').textContent='先に指板で弦を押さえるか、下のコードを選んでください';return}
+  const low=used[0];const hi=used.filter(s=>s!==low).slice(-3); // 上の3本（なければある分）
+  const [a,b,c]=[hi[0],hi[1]??hi[0],hi[2]??hi[1]??hi[0]];
+  const pat=hi.length?[low,a,b,a,c,a,b,a]:[low,low,low,low,low,low,low,low];
   const step=60/(+song().bpm||100)/2;
-  pat.forEach((s,i)=>{if(s!==null)pluck(midiOf(s,board[s]),i*step,.45)});
+  pat.forEach((s,i)=>{pluck(midiOf(s,board[s]),i*step,.45);flash(s,i*step)});
 };
 $('#clearB').onclick=()=>{board=[-1,-1,-1,-1,-1,-1];renderBoard()};
 /* key & next-chord suggestions */
