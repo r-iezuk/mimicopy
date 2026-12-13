@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#2a1910">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="耳コピ帳">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>耳コピ帳</title>
+<meta name="claude:search" content="A guitar ear-training notebook: load an audio or video file, loop and slow a section, tap notes on an on-screen fretboard to hear them and see the chord name, then log chords against playback time. Lyrics can be entered with chords placed above characters and exported as a chord sheet PDF. Looks like a dark rosewood fretboard with bone inlays and a vermilion accent; similar to chord-finder and transcription apps.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f3ece0,#16110e);--card:light-dark(#fffaf2,#211915);--ink:light-dark(#231a14,#f1e8db);--mut:light-dark(#7a6a5c,#a89684);--line:light-dark(#e2d6c4,#3a2d25);--wood:#3b2417;--wood2:#2a1910;--bone:#efe3cc;--acc:#e0503a;--acc2:light-dark(#b8382a,#ff7a63)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Zen Kaku Gothic New",system-ui,sans-serif;overflow-x:clip}
+button,select,input,textarea{font:inherit;font-size:16px;color:inherit}
+button{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}
+button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+select,input[type=text],input[type=number],input[type=url],textarea{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:8px 10px}
+.num{font-family:"Space Grotesk",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.small{font-size:13px;color:var(--mut)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{padding:14px 0 10px}
+header h1{font:700 32px/1.05 "Zen Kaku Gothic New",sans-serif;margin:0;letter-spacing:.02em}
+header h1 span{color:var(--acc2)}
+#songSel{flex:1 1 180px;max-width:360px}
+#sync{font-size:13px;color:var(--mut)}
+</style>
+<header class="wrap">
+  <div class="row" style="justify-content:space-between">
+    <h1>耳コピ<span>帳</span></h1>
+    <span id="sync">読み込み中…</span>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <select id="songSel" aria-label="曲を選ぶ"></select>
+    <button id="newSong">＋ 新しい曲</button>
+  </div>
+</header>
+
+<style>
+.grid{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+@media(min-width:980px){.grid{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px}
+.card h2{font-size:17px;margin:0 0 10px}
+#vid{width:100%;max-height:200px;background:#000;border-radius:10px;display:none}
+#vid.show{display:block}
+#seek{width:100%;accent-color:var(--acc);height:32px}
+#tnow{font-size:28px;font-weight:700}
+.loopbar{position:relative;height:6px;border-radius:3px;background:var(--line);margin:2px 0 8px}
+.loopbar i{position:absolute;top:0;bottom:0;background:var(--acc);border-radius:3px}
+#ytWrap{display:none;position:relative;aspect-ratio:16/9;margin-top:8px;border-radius:10px;overflow:hidden;background:#000}
+#ytWrap.show{display:block}
+#ytWrap iframe,#yt{position:absolute;inset:0;width:100%;height:100%}
+#hintNow{font-size:14px;color:var(--mut)}
+#hintNow b{color:var(--ink);font-size:18px}
+</style>
+<main class="wrap grid">
+<div>
+<section class="card" id="playerCard">
+  <h2>音源</h2>
+  <div class="row">
+    <label class="row" style="gap:6px"><button id="pickBtn" type="button" class="pri">ファイルを開く</button><input id="file" type="file" accept="audio/*,video/*" hidden></label>
+    <span id="srcName" class="small">mp3・録音・画面収録（.mov/.mp4）</span>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <input type="url" id="ytUrl" placeholder="YouTubeのURLを貼る" style="flex:1 1 200px" aria-label="YouTubeのURL">
+    <button id="ytBtn">読み込む</button>
+  </div>
+  <video id="vid" playsinline preload="auto"></video>
+  <div id="ytWrap"><div id="yt"></div></div>
+  <div class="row" style="justify-content:space-between;margin-top:8px">
+    <span class="num"><span id="tnow">0:00.0</span> <span class="small" id="tdur">/ 0:00</span></span>
+    <span id="hintNow"></span>
+  </div>
+  <input id="seek" type="range" min="0" max="1" step="0.01" value="0" aria-label="再生位置">
+  <div class="loopbar"><i id="loopVis" style="display:none"></i></div>
+  <div class="row">
+    <button id="back5" aria-label="5秒戻る">−5秒</button>
+    <button id="play" class="pri" style="min-width:88px">再生</button>
+    <button id="fwd5" aria-label="5秒進む">+5秒</button>
+    <select id="rate" aria-label="再生速度">
+      <option value="0.5">0.5×</option><option value="0.6">0.6×</option><option value="0.75">0.75×</option><option value="0.9">0.9×</option><option value="1" selected>1.0×</option>
+    </select>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <button id="setA">A点</button><button id="setB">B点</button><button id="loop">ループ</button>
+    <span class="small num" id="abTxt">A − / B −</span>
+  </div>
+  <details style="margin-top:10px"><summary class="small">Apple Musicの曲は？ YouTubeでできないことは？</summary>
+    <p class="small">Apple Musicは外部アプリから操作できないため、画面収録した動画をファイルで開いてください。YouTubeは再生・ループ・速度変更・記録までできますが、音そのものには触れないため、ピッチ差の補正は指板側の音で合わせます。</p>
+  </details>
+</section>
+</div>
+
+<style>
+#boardCard{background:var(--wood2);border-color:var(--wood2);color:var(--bone)}
+#boardCard button{background:#3a2a20;border-color:#55402f;color:var(--bone)}
+#boardCard button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+#boardCard .small{color:#bfae95}
+#chordName{font:700 52px/1.05 "Space Grotesk",sans-serif;letter-spacing:-.01em;min-height:56px}
+#chordSub{font-size:14px;color:#bfae95;min-height:22px}
+.fb{overflow-x:auto;margin:10px -14px 6px;padding:0 14px 6px;scroll-snap-type:x proximity}
+.fbin{display:grid;grid-template-columns:44px repeat(16,52px);background:linear-gradient(var(--wood),#2e1c12);border-radius:8px;position:relative;width:max-content}
+.fbin .s{position:relative;height:42px;border-right:2px solid #b9a888;display:flex;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation}
+.fbin .s::before{content:"";position:absolute;left:0;right:0;top:50%;height:var(--g,1px);background:#d9cdb4;transform:translateY(-50%);pointer-events:none}
+.fbin .s.nut{border-right:6px solid var(--bone);background:#22150d}
+.fbin .s.lab{border-right:0;font-size:12px;color:#bfae95;cursor:default;background:#22150d}
+.fbin .s.lab::before{display:none}
+.fbin .s i{position:relative;z-index:1;width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:700 12px "Space Grotesk",sans-serif}
+.fbin .s.sel i{background:var(--acc);color:#fff;box-shadow:0 0 0 3px #0005}
+.fbin .s.nut.sel i{background:transparent;border:3px solid var(--acc);color:var(--bone)}
+.fbin .s.x i::after{content:"×";color:#bfae95;font-size:18px}
+.fbin .s.dot::after{content:"";position:absolute;width:10px;height:10px;border-radius:50%;background:#efe3cc55;bottom:-5px;left:50%;transform:translateX(-50%);z-index:0}
+.frn{display:grid;grid-template-columns:44px repeat(16,52px);width:max-content;font-size:12px;color:#bfae95;text-align:center}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{min-height:40px;padding:0 12px;font-family:"Space Grotesk",sans-serif;font-weight:700}
+</style>
+<section class="card" id="boardCard" aria-label="指板">
+  <div class="row" style="justify-content:space-between;align-items:flex-end">
+    <div><div id="chordName">—</div><div id="chordSub">弦をタップして音を探す</div></div>
+    <label class="small row" style="gap:6px">カポ<select id="capo" aria-label="カポ" style="background:#3a2a20;color:var(--bone);border-color:#55402f"></select></label>
+  </div>
+  <div class="fb" id="fb"></div>
+  <div class="row">
+    <button id="strum" class="pri">ジャラーン</button>
+    <button id="arp">アルペジオ</button>
+    <button id="clearB">クリア</button>
+    <button id="rec" style="margin-left:auto;border-color:var(--acc)">● 今の時間に記録</button>
+  </div>
+  <p class="small" style="margin:12px 0 6px" id="nextLab">次に来やすいコード</p>
+  <div class="chips" id="nextChips"></div>
+  <p class="small" style="margin:12px 0 6px" id="keyLab">このキーのコード</p>
+  <div class="chips" id="keyChips"></div>
+  <details style="margin-top:10px"><summary class="small">ほかの形から選ぶ</summary>
+    <div class="row" style="margin:8px 0">
+      <select id="pkRoot" aria-label="根音" style="background:#3a2a20;color:var(--bone);border-color:#55402f"></select>
+      <select id="pkQual" aria-label="種類" style="background:#3a2a20;color:var(--bone);border-color:#55402f"></select>
+      <button id="pkGo">指板に出す</button>
+    </div>
+  </details>
+</section>
+
+<style>
+.tabs{display:flex;gap:6px;margin-bottom:12px;overflow-x:auto}
+.tabs button{flex:none}
+.tl{list-style:none;margin:0;padding:0}
+.tl li{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+.tl li.cur{background:light-dark(#fde6df,#3a1d17);border-radius:8px}
+.tl .t{min-height:40px;font-family:"Space Grotesk",sans-serif}
+.tl .c{font:700 20px "Space Grotesk",sans-serif;overflow-wrap:anywhere}
+.tl .c small{font:400 12px "Zen Kaku Gothic New";color:var(--mut);display:block}
+.tl button{min-height:40px;padding:0 10px}
+.hintrow{opacity:.55}
+textarea{width:100%;min-height:160px;resize:vertical;line-height:1.7}
+.sheet{background:#fffdf8;color:#1c1410;border-radius:12px;padding:20px 18px;border:1px solid var(--line)}
+.sheet h3{font-size:24px;margin:0 0 2px}
+.sheet .meta{font-size:13px;color:#6d5d4f;margin-bottom:14px}
+.ly{margin:0 0 4px;line-height:1;white-space:normal;word-break:break-all}
+.ly .c{display:inline-block;position:relative;padding-top:1.35em;font-size:17px;line-height:1.5;min-width:.3em;cursor:default}
+.ly .c b{position:absolute;top:0;left:0;font:700 14px "Space Grotesk",sans-serif;color:#b8382a;white-space:nowrap}
+.ly.empty{height:1em}
+.place .ly .c{cursor:pointer}
+.place .ly .c:hover{background:#f6dcd4}
+.prog{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-left:1px solid #cbb9a3;margin:6px 0 16px}
+.prog div{border-right:1px solid #cbb9a3;border-bottom:1px solid #e6dacb;padding:4px 6px;font:700 15px "Space Grotesk",sans-serif}
+.prog div span{display:block;font:400 11px "Space Grotesk";color:#8a7766}
+.sheet h4{font-size:14px;margin:14px 0 4px;color:#6d5d4f}
+label.f{display:grid;gap:4px;font-size:14px;color:var(--mut);margin-bottom:10px}
+label.f input,label.f select{color:var(--ink)}
+</style>
+<section class="card" style="grid-column:1/-1">
+  <div class="tabs" role="tablist">
+    <button data-tab="tl" class="on">記録したコード</button>
+    <button data-tab="ly">歌詞と譜面</button>
+    <button data-tab="set">曲の設定</button>
+  </div>
+
+  <div id="tab-tl">
+    <div class="row" style="justify-content:space-between;margin-bottom:6px">
+      <span class="small" id="tlCount">0件</span>
+      <label class="small row" style="gap:6px"><input type="checkbox" id="showHints" checked style="width:20px;height:20px">メモも表示</label>
+    </div>
+    <ul class="tl" id="tl"></ul>
+    <p class="small" id="tlEmpty">指板で音を作って「● 今の時間に記録」を押すと、再生位置と一緒にここへ並びます。時刻をタップするとその位置に飛びます。</p>
+  </div>
+
+  <div id="tab-ly" hidden>
+    <p class="small" style="margin-top:0">歌詞は自分で入力してください。<b>[D]</b>のように角かっこで書くと、その文字の上にコードが乗ります。下の譜面で文字をタップしても置けます（置いたコードをタップすると消えます）。</p>
+    <textarea id="lyrics" placeholder="1行目の歌詞&#10;[G]2行目の歌詞"></textarea>
+    <div class="row" style="margin:10px 0">
+      <button id="placeBtn">タップで置く</button>
+      <div class="chips" id="placeChips"></div>
+    </div>
+    <div class="sheet" id="sheet"></div>
+    <div class="row" style="margin-top:10px">
+      <button id="pdfBtn" class="pri">PDFで保存</button>
+      <button id="copyBtn">テキストをコピー</button>
+      <span class="small" id="expMsg"></span>
+    </div>
+  </div>
+
+  <div id="tab-set" hidden>
+    <label class="f">曲名<input type="text" id="sTitle"></label>
+    <div class="row" style="align-items:flex-start">
+      <label class="f" style="flex:1">キー<select id="sKey"></select></label>
+      <label class="f" style="flex:1">テンポ（BPM）<input type="number" id="sBpm" min="40" max="240"></label>
+    </div>
+    <p class="small" id="keyGuess" style="margin-top:-4px"></p>
+    <label class="f">音源とのピッチ差（セント）<input type="number" id="sCents" min="-100" max="100" step="1">
+      <span class="small">音源のチューニングが標準からずれているとき、指板の音をそれに合わせます。</span></label>
+    <p id="sLink" class="small"></p>
+    <label class="f">時刻つきメモ（「0:12 D」のように1行1つ。人の解析結果などを貼れます）<textarea id="sHints" style="min-height:120px"></textarea></label>
+    <div class="row">
+      <button id="hintToTl">メモのコードを記録に全部コピー</button>
+    </div>
+    <hr style="border:0;border-top:1px solid var(--line);margin:16px 0">
+    <h2 style="font-size:17px;margin:0 0 6px">ファイルに書き出す・読み込む</h2>
+    <p class="small" style="margin-top:0">データはこの端末のブラウザ内にだけ保存されます。ブラウザのデータ消去や長期間使わなかった場合に消えることがあるので、ときどき書き出してiPhoneの「ファイル」に残してください。</p>
+    <div class="row">
+      <button id="expSong" class="pri">この曲を書き出す</button>
+      <button id="expAll">全曲を書き出す</button>
+      <button id="expTxt">譜面テキスト（.txt）</button>
+      <button id="impBtn">ファイルから読み込む</button><input id="impFile" type="file" accept=".json,application/json" multiple hidden>
+    </div>
+    <p class="small" id="fileMsg"></p>
+    <hr style="border:0;border-top:1px solid var(--line);margin:16px 0">
+    <div class="row"><button id="delSong" style="color:var(--acc2)">この曲を削除</button><span class="small" id="delMsg"></span></div>
+  </div>
+</section>
+</main>
+<p class="wrap small" style="padding-bottom:28px">コード・歌詞・設定はこの端末内に自動保存されます（どこにも送信しません）。音源ファイル自体は保存されないので、開き直すときはもう一度ファイルを選んでください。Safariの共有ボタン→「ホーム画面に追加」で、アプリとして使えます。</p>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const NOTES=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const OPEN=[64,59,55,50,45,40]; // 1弦→6弦
+const NF=15;
+const fmt=t=>{t=Math.max(0,t||0);const m=Math.floor(t/60),s=t-m*60;return m+':'+(s<10?'0':'')+s.toFixed(1)};
+const fmtS=t=>{t=Math.max(0,t||0);const m=Math.floor(t/60),s=Math.floor(t-m*60);return m+':'+(s<10?'0':'')+s};
+const parseT=s=>{const m=String(s).trim().match(/^(\d+):(\d+(?:\.\d+)?)$/);return m?+m[1]*60+ +m[2]:(isFinite(+s)&&String(s).trim()!==''?+s:null)};
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+
+/* ---------- shapes & theory ---------- */
+const OPEN_SHAPES={ // 1弦→6弦, -1=mute
+ 'C':[0,1,0,2,3,-1],'C7':[0,1,3,2,3,-1],'Cmaj7':[0,0,0,2,3,-1],'Cadd9':[3,3,0,2,3,-1],
+ 'D':[2,3,2,0,-1,-1],'Dm':[1,3,2,0,-1,-1],'D7':[2,1,2,0,-1,-1],'Dm7':[1,1,2,0,-1,-1],'Dmaj7':[2,2,2,0,-1,-1],'Dsus4':[3,3,2,0,-1,-1],'Dsus2':[0,3,2,0,-1,-1],
+ 'E':[0,0,1,2,2,0],'Em':[0,0,0,2,2,0],'E7':[0,0,1,0,2,0],'Em7':[0,3,0,2,2,0],
+ 'G':[3,3,0,0,2,3],'G7':[1,0,0,0,2,3],'Gmaj7':[2,0,0,0,-1,3],
+ 'A':[0,2,2,2,0,-1],'Am':[0,1,2,2,0,-1],'A7':[0,2,0,2,0,-1],'Am7':[0,1,0,2,0,-1],'Amaj7':[0,2,1,2,0,-1],'Asus4':[0,3,2,2,0,-1],
+ 'B7':[2,0,2,1,2,-1]};
+const E_FORM={'':[0,0,1,2,2,0],'m':[0,0,0,2,2,0],'7':[0,0,1,0,2,0],'m7':[0,0,0,0,2,0],'maj7':[0,0,1,1,-1,0],'sus4':[0,0,2,2,2,0],'dim':[-1,-1,0,2,1,0]};
+const A_FORM={'':[0,2,2,2,0,-1],'m':[0,1,2,2,0,-1],'7':[0,2,0,2,0,-1],'m7':[0,1,0,2,0,-1],'maj7':[0,2,1,2,0,-1],'sus4':[0,3,2,2,0,-1],'m7-5':[-1,1,0,1,0,-1],'dim':[-1,1,2,1,0,-1]};
+const QUALS=['','m','7','m7','maj7','sus4','dim','m7-5'];
+const FLAT={'Db':'C#','Eb':'D#','Gb':'F#','Ab':'G#','Bb':'A#'};
+function splitName(n){const m=String(n).match(/^([A-G][#b]?)(.*?)(?:\/([A-G][#b]?))?$/);if(!m)return null;const r=FLAT[m[1]]||m[1];return {root:NOTES.indexOf(r),q:m[2],bass:m[3]?NOTES.indexOf(FLAT[m[3]]||m[3]):null}}
+function shapeFor(name){
+  if(OPEN_SHAPES[name])return [...OPEN_SHAPES[name]];
+  const p=splitName(name);if(!p||p.root<0)return null;
+  let q=p.q;if(!E_FORM[q]&&!A_FORM[q])q=q.startsWith('m')&&!q.startsWith('maj')?'m':(q.includes('7')?'7':'');
+  const base=NOTES[p.root]+q;if(OPEN_SHAPES[base])return [...OPEN_SHAPES[base]];
+  const fe=(p.root-4+12)%12||12, fa=(p.root-9+12)%12||12;
+  const useE=E_FORM[q]&&(fe<=fa||!A_FORM[q]);
+  const form=useE?E_FORM[q]:A_FORM[q];const fr=useE?fe:fa;
+  return form.map(x=>x<0?-1:x+fr);
+}
+// keys: "D" major, "Bm" minor (relative major used for degrees)
+const KEYS=[...NOTES.map(n=>n),...NOTES.map(n=>n+'m')];
+const DEG=[[0,''],[2,'m'],[4,'m'],[5,''],[7,''],[9,'m'],[11,'dim']]; // major scale triads
+const ROMAN=['I','IIm','IIIm','IV','V','VIm','VIIdim'];
+function keyTonic(k){const p=splitName(k);if(!p)return null;return p.q==='m'?(p.root+3)%12:p.root} // major-equivalent tonic
+function diatonic(k){const t=keyTonic(k);if(t===null)return[];return DEG.map(([iv,q],i)=>({name:NOTES[(t+iv)%12]+q,deg:i}))}
+// transition weights by degree (0..6), from common pop progressions (王道・カノン・小室・Just the two of us 系など)
+const NEXT={0:{3:5,4:5,5:4,1:2,2:2},1:{4:6,2:2,3:2},2:{5:6,3:4,1:2},3:{4:6,0:4,2:4,1:2},4:{0:6,5:5,2:3,3:2},5:{3:6,1:4,4:3,2:2},6:{2:5,0:3}};
+function degOf(name,k){const p=splitName(name);const t=keyTonic(k);if(!p||t===null)return null;const iv=(p.root-t+12)%12;const i=DEG.findIndex(d=>d[0]===iv);return i<0?null:i}
+function estimateKey(names){
+  if(!names.length)return null;let best=null;
+  for(const k of NOTES){const dia=diatonic(k).map(d=>splitName(d.name));
+    let sc=0;names.forEach(n=>{const p=splitName(n);if(!p)return;const hit=dia.findIndex(d=>d.root===p.root);if(hit>=0){sc+=1;if(hit===0)sc+=.3;if(hit===4)sc+=.15;if(/^m/.test(p.q)===(DEG[hit][1]==='m'))sc+=.3}});
+    if(!best||sc>best.sc)best={sc,k};}
+  // relative minor if first/last chord is its tonic
+  const vi=NOTES[(NOTES.indexOf(best.k)+9)%12]+'m';
+  const first=names[0].replace(/7|\/.*/g,''),last=names[names.length-1].replace(/7|\/.*/g,'');
+  return (first===vi&&last===vi)?vi:best.k;
+}
+
+/* ---------- chord detection ---------- */
+const Q=[['',[0,4,7]],['m',[0,3,7]],['7',[0,4,7,10]],['maj7',[0,4,7,11]],['m7',[0,3,7,10]],['sus4',[0,5,7]],['sus2',[0,2,7]],
+ ['7sus4',[0,5,7,10]],['add9',[0,2,4,7]],['madd9',[0,2,3,7]],['6',[0,4,7,9]],['m6',[0,3,7,9]],['9',[0,2,4,7,10]],['maj9',[0,2,4,7,11]],
+ ['m9',[0,2,3,7,10]],['dim',[0,3,6]],['dim7',[0,3,6,9]],['m7-5',[0,3,6,10]],['aug',[0,4,8]],['mM7',[0,3,7,11]],['5',[0,7]]];
+function detect(midis){
+  if(!midis.length) return null;
+  const pcs=[...new Set(midis.map(m=>m%12))];
+  const bass=Math.min(...midis)%12;
+  if(pcs.length===1) return {name:NOTES[pcs[0]],note:true};
+  let best=null;
+  for(let r=0;r<12;r++)for(const [q,iv] of Q){
+    const tp=iv.map(i=>(r+i)%12);
+    if(!pcs.includes(r))continue;
+    let extra=pcs.filter(p=>!tp.includes(p)).length;
+    let miss=tp.filter(p=>!pcs.includes(p));
+    let missCost=miss.reduce((a,p)=>a+(p===(r+7)%12?.3:1.2),0);
+    let sc=pcs.length-extra*2-missCost-iv.length*.05+(r===bass?.8:0);
+    if(!best||sc>best.sc)best={sc,r,q};
+  }
+  if(!best) return {name:pcs.map(p=>NOTES[p]).join(' ')};
+  let name=NOTES[best.r]+best.q;
+  if(best.r!==bass) name+='/'+NOTES[bass];
+  return {name};
+}
+
+/* ---------- audio ---------- */
+let ac=null;const cache=new Map();
+function ctx(){if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)()}if(ac.state==='suspended')ac.resume();return ac}
+function pluck(midi,when=0,gain=.5){
+  const a=ctx();const cents=+song().cents||0;
+  const f=440*2**((midi-69+cents/100)/12);const key=Math.round(f*10);
+  let buf=cache.get(key);
+  if(!buf){
+    const sr=a.sampleRate,len=Math.floor(sr*2.2),N=Math.max(2,Math.round(sr/f));
+    buf=a.createBuffer(1,len,sr);const d=buf.getChannelData(0);const ring=new Float32Array(N);
+    for(let i=0;i<N;i++)ring[i]=Math.random()*2-1;
+    let p=0;const decay=.996-Math.min(.006,f/90000);
+    for(let i=0;i<len;i++){const n=(p+1)%N;const v=ring[p];d[i]=v;ring[p]=decay*.5*(v+ring[n]);p=n}
+    cache.set(key,buf);
+  }
+  const s=a.createBufferSource();s.buffer=buf;const g=a.createGain();g.gain.value=gain;
+  const lp=a.createBiquadFilter();lp.type='lowpass';lp.frequency.value=3200;
+  s.connect(lp).connect(g).connect(a.destination);s.start(a.currentTime+when);
+}
+
+/* ---------- state ---------- */
+let songs=[];let curId=null;let board=[-1,-1,-1,-1,-1,-1];
+const song=()=>songs.find(s=>s.id===curId)||{};
+function blank(title){return {id:uid(),title:title||'新しい曲',key:'',bpm:100,cents:0,capo:0,url:'',hints:'',timeline:[],lyrics:'',created:Date.now(),updated:Date.now()}}
+function lsGet(){try{return JSON.parse(localStorage.getItem('mimi-songs')||'null')}catch(e){return null}}
+function lsSet(){try{localStorage.setItem('mimi-songs',JSON.stringify(songs));localStorage.setItem('mimi-cur',curId);lsOk=true}catch(e){lsOk=false}
+  const el=document.querySelector('#sync');if(el)el.textContent=lsOk?'この端末に保存':'この画面では端末に保存できません。書き出してください'}
+
+let lsOk=true;
+function touch(s){s.updated=Date.now();lsSet()}
+
+/* ---------- song select ---------- */
+function renderSongs(){
+  $('#songSel').innerHTML=songs.map(s=>`<option value="${esc(s.id)}"${s.id===curId?' selected':''}>${esc(s.title||'無題')}</option>`).join('');
+}
+function loadSong(){
+  const s=song();
+  $('#sTitle').value=s.title||'';$('#sKey').value=s.key||'';$('#sBpm').value=s.bpm||100;$('#sCents').value=s.cents||0;
+  $('#ytUrl').value=s.url||'';$('#sHints').value=s.hints||'';$('#lyrics').value=s.lyrics||'';$('#capo').value=s.capo||0;
+  renderLink();renderTL();renderSheet();renderBoard();renderSuggest();lsSet();
+  if(s.url&&ytId(s.url)&&mode!=='file')openYT(s.url,true);
+}
+function renderLink(){const u=song().url||'';$('#sLink').innerHTML=/^https:\/\//.test(u)?`<a href="${esc(u)}" target="_blank" rel="noopener">元の動画を開く</a>`:''}
+
+/* ---------- fretboard ---------- */
+$('#capo').innerHTML=Array.from({length:10},(_,i)=>`<option value="${i}">${i?i+'フレット':'なし'}</option>`).join('');
+function buildBoard(){
+  let h='<div class="fbin">';
+  for(let s=0;s<6;s++){
+    h+=`<div class="s lab">${s+1}弦</div>`;
+    for(let f=0;f<=NF;f++){
+      const dot=s===5&&[3,5,7,9,15].includes(f)||s===5&&f===12;
+      h+=`<div class="s${f===0?' nut':''}${dot?' dot':''}" data-s="${s}" data-f="${f}" style="--g:${1+s*.45}px" role="button" aria-label="${s+1}弦 ${f}フレット"><i></i></div>`;
+    }
+  }
+  h+='</div><div class="frn"><span></span>'+Array.from({length:NF+1},(_,f)=>`<span>${f}</span>`).join('')+'</div>';
+  $('#fb').innerHTML=h;
+}
+buildBoard();
+const capo=()=>+song().capo||0;
+const midiOf=(s,f)=>OPEN[s]+f+capo();
+function renderBoard(){
+  document.querySelectorAll('.fbin .s[data-s]').forEach(el=>{
+    const s=+el.dataset.s,f=+el.dataset.f;const on=board[s]===f;
+    el.classList.toggle('sel',on);el.classList.toggle('x',f===0&&board[s]<0);
+    el.querySelector('i').textContent=on?NOTES[midiOf(s,f)%12]:'';
+  });
+  const ms=board.map((f,s)=>f<0?null:midiOf(s,f)).filter(m=>m!==null);
+  const d=detect(ms);
+  $('#chordName').textContent=d?d.name:'—';
+  let sub='';
+  if(d&&capo()){const shape=detect(board.map((f,s)=>f<0?null:OPEN[s]+f).filter(m=>m!==null));sub=`押さえ方は ${shape.name}（カポ${capo()}）`}
+  else if(ms.length)sub=[...ms].sort((a,b)=>a-b).map(m=>NOTES[m%12]).join(' · ');
+  else sub='弦をタップして音を探す';
+  $('#chordSub').textContent=sub;
+  renderPlaceChips();
+}
+$('#fb').addEventListener('click',e=>{
+  const el=e.target.closest('.s[data-s]');if(!el)return;
+  const s=+el.dataset.s,f=+el.dataset.f;
+  board[s]=board[s]===f?-1:f;
+  if(board[s]>=0)pluck(midiOf(s,board[s]));
+  renderBoard();
+});
+const curName=()=>{const ms=board.map((f,s)=>f<0?null:midiOf(s,f)).filter(m=>m!==null);const d=detect(ms);return d?d.name:null};
+function strum(dir=1){const idx=[5,4,3,2,1,0].filter(s=>board[s]>=0);(dir>0?idx:idx.reverse()).forEach((s,i)=>pluck(midiOf(s,board[s]),i*.025,.4))}
+$('#strum').onclick=()=>strum();
+$('#arp').onclick=()=>{
+  const used=[5,4,3,2,1,0].filter(s=>board[s]>=0);if(!used.length)return;
+  const low=used[0];const pat=[low,2,1,2,0,2,1,2].map(s=>s===low?s:(board[s]>=0?s:null));
+  const step=60/(+song().bpm||100)/2;
+  pat.forEach((s,i)=>{if(s!==null)pluck(midiOf(s,board[s]),i*step,.45)});
+};
+$('#clearB').onclick=()=>{board=[-1,-1,-1,-1,-1,-1];renderBoard()};
+/* key & next-chord suggestions */
+function songKey(){const s=song();if(s.key)return s.key;return estimateKey((s.timeline||[]).map(x=>x.c))}
+function prevChord(){const tl=song().timeline||[];const t=player.time();let r=null;for(const x of tl)if(x.t<=t+.05)r=x.c;return r||(tl.length?tl[tl.length-1].c:null)}
+function chip(n,sub){return `<button data-k="${esc(n)}">${esc(n)}${sub?`<span style="font:400 11px 'Zen Kaku Gothic New';opacity:.7;margin-left:4px">${esc(sub)}</span>`:''}</button>`}
+function renderSuggest(){
+  const k=songKey();
+  if(!k){$('#keyLab').textContent='キーを設定するか、コードをいくつか記録すると候補が出ます';$('#keyChips').innerHTML=Object.keys(OPEN_SHAPES).filter(n=>/^[A-G]m?$/.test(n)).map(n=>chip(n)).join('');$('#nextLab').hidden=true;$('#nextChips').innerHTML='';return}
+  const auto=!song().key;
+  $('#keyLab').textContent=`キー ${k}${auto?'（記録から推定）':''} でよく使うコード`;
+  $('#keyChips').innerHTML=diatonic(k).map((d,i)=>chip(d.name,ROMAN[i])).join('');
+  const pc=prevChord();const dg=pc?degOf(pc,k):null;
+  $('#nextLab').hidden=dg===null;
+  if(dg!==null){const w=NEXT[dg]||{};const dia=diatonic(k);
+    $('#nextLab').textContent=`${pc} の次に来やすいコード`;
+    $('#nextChips').innerHTML=Object.entries(w).sort((a,b)=>b[1]-a[1]).slice(0,4).map(([i])=>chip(dia[i].name,ROMAN[i])).join('');}
+  else $('#nextChips').innerHTML='';
+}
+function pickChord(e){const b=e.target.closest('button[data-k]');if(!b)return;const sh=shapeFor(b.dataset.k);if(sh){board=sh;renderBoard();strum()}}
+$('#keyChips').addEventListener('click',pickChord);$('#nextChips').addEventListener('click',pickChord);
+$('#pkRoot').innerHTML=NOTES.map(n=>`<option>${n}</option>`).join('');
+$('#pkQual').innerHTML=QUALS.map(q=>`<option value="${q}">${q||'メジャー'}</option>`).join('');
+$('#pkGo').onclick=()=>{const sh=shapeFor($('#pkRoot').value+$('#pkQual').value);if(sh){board=sh;renderBoard();strum()}};
+$('#sKey').innerHTML='<option value="">自動（記録から推定）</option>'+KEYS.map(k=>`<option>${k}</option>`).join('');
+$('#capo').onchange=e=>{const s=song();s.capo=+e.target.value;touch(s);renderBoard()};
+
+/* ---------- player (file or YouTube) ---------- */
+const v=$('#vid');let A=null,B=null,looping=false;let yt=null,ytReady=false,mode='none';
+const player={
+  time:()=>mode==='yt'&&ytReady?(yt.getCurrentTime()||0):(v.currentTime||0),
+  dur:()=>mode==='yt'&&ytReady?(yt.getDuration()||0):(v.duration||0),
+  paused:()=>mode==='yt'&&ytReady?yt.getPlayerState()!==1:v.paused,
+  seek:t=>{t=Math.max(0,t);if(mode==='yt'&&ytReady)yt.seekTo(t,true);else if(mode==='file')v.currentTime=t},
+  play:()=>{if(mode==='yt'&&ytReady)yt.playVideo();else if(mode==='file')v.play().catch(()=>{})},
+  pause:()=>{if(mode==='yt'&&ytReady)yt.pauseVideo();else v.pause()},
+  rate:r=>{if(mode==='yt'&&ytReady){const av=yt.getAvailablePlaybackRates?.()||[r];const n=av.reduce((a,b)=>Math.abs(b-r)<Math.abs(a-r)?b:a,av[0]);yt.setPlaybackRate(n)}else v.playbackRate=r}
+};
+function useFile(){if(yt){try{yt.pauseVideo()}catch(_){}}$('#ytWrap').classList.remove('show');mode='file'}
+$('#pickBtn').onclick=()=>$('#file').click();
+$('#file').onchange=e=>{
+  const f=e.target.files[0];if(!f)return;useFile();
+  if(v.src)URL.revokeObjectURL(v.src);
+  v.src=URL.createObjectURL(f);v.load();
+  $('#srcName').textContent=f.name;
+  v.classList.toggle('show',/^video\//.test(f.type));
+  v.playbackRate=+$('#rate').value;try{v.preservesPitch=true;v.webkitPreservesPitch=true}catch(_){}
+};
+v.onloadedmetadata=()=>{$('#seek').max=v.duration||1;$('#tdur').textContent='/ '+fmtS(v.duration)};
+const ytId=u=>{const m=String(u).match(/(?:youtu\.be\/|[?&]v=|\/shorts\/|\/embed\/|\/live\/)([\w-]{11})/);return m?m[1]:(/^[\w-]{11}$/.test(String(u).trim())?String(u).trim():null)};
+let ytApi=null;
+function loadYTApi(){if(ytApi)return ytApi;ytApi=new Promise((res,rej)=>{window.onYouTubeIframeAPIReady=res;const s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';s.onerror=rej;document.head.appendChild(s)});return ytApi}
+async function openYT(url,auto){
+  const id=ytId(url);if(!id){if(!auto)$('#srcName').textContent='YouTubeのURLを読み取れませんでした';return}
+  v.pause();v.classList.remove('show');mode='yt';ytReady=false;$('#ytWrap').classList.add('show');$('#srcName').textContent='YouTubeを読み込み中…';
+  try{await loadYTApi()}catch(_){$('#srcName').textContent='YouTubeに接続できませんでした（オフライン？）';return}
+  if(yt){yt.cueVideoById(id);ytReady=true;$('#srcName').textContent='YouTube';return}
+  yt=new YT.Player('yt',{videoId:id,playerVars:{playsinline:1,rel:0,modestbranding:1},events:{
+    onReady:()=>{ytReady=true;$('#srcName').textContent='YouTube';player.rate(+$('#rate').value)},
+    onStateChange:e=>{$('#play').textContent=e.data===1?'一時停止':'再生';if(e.data===1||e.data===5){$('#seek').max=player.dur()||1;$('#tdur').textContent='/ '+fmtS(player.dur())}}}});
+}
+$('#ytBtn').onclick=()=>{const u=$('#ytUrl').value.trim();const s=song();s.url=u;touch(s);renderLink();openYT(u)};
+$('#play').onclick=()=>{ctx();if(mode==='none')return $('#pickBtn').click();player.paused()?player.play():player.pause()};
+v.onplay=()=>$('#play').textContent='一時停止';v.onpause=()=>$('#play').textContent='再生';
+$('#back5').onclick=()=>player.seek(player.time()-5);
+$('#fwd5').onclick=()=>player.seek(Math.min(player.dur(),player.time()+5));
+$('#rate').onchange=e=>player.rate(+e.target.value);
+let seeking=false;
+$('#seek').oninput=e=>{seeking=true;player.seek(+e.target.value);$('#tnow').textContent=fmt(+e.target.value)};
+$('#seek').onchange=()=>seeking=false;
+$('#setA').onclick=()=>{A=player.time();if(B!==null&&B<=A)B=null;renderAB()};
+$('#setB').onclick=()=>{B=player.time();if(A===null||A>=B)A=Math.max(0,B-4);looping=true;renderAB()};
+$('#loop').onclick=()=>{if(A===null||B===null)return;looping=!looping;renderAB()};
+function renderAB(){
+  $('#abTxt').textContent=`A ${A===null?'−':fmt(A)} / B ${B===null?'−':fmt(B)}`;
+  $('#loop').classList.toggle('on',looping&&A!==null&&B!==null);
+  const lv=$('#loopVis');const d=player.dur();
+  if(A!==null&&B!==null&&d){lv.style.display='block';lv.style.left=(A/d*100)+'%';lv.style.width=((B-A)/d*100)+'%'}else lv.style.display='none';
+}
+let lastCur=-2,lastHint=null,lastPrev=null;
+function tick(){
+  const t=player.time();
+  if(looping&&A!==null&&B!==null&&t>=B)player.seek(A);
+  if(!seeking){$('#seek').value=t;$('#tnow').textContent=fmt(t)}
+  const h=hintAt(t);if(h!==lastHint){lastHint=h;$('#hintNow').innerHTML=h?`メモ <b>${esc(h)}</b>`:''}
+  const tl=song().timeline||[];let ci=-1;for(let i=0;i<tl.length;i++)if(tl[i].t<=t+.05)ci=i;
+  if(ci!==lastCur){lastCur=ci;document.querySelectorAll('#tl li[data-i]').forEach(li=>li.classList.toggle('cur',+li.dataset.i===ci))}
+  const pc=prevChord();if(pc!==lastPrev){lastPrev=pc;renderSuggest()}
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+/* ---------- hints ---------- */
+function hints(){return String(song().hints||'').split('\n').map(l=>{const m=l.trim().match(/^(\S+)\s+(.+)$/);if(!m)return null;const t=parseT(m[1]);return t===null?null:{t,c:m[2].trim()}}).filter(Boolean).sort((a,b)=>a.t-b.t)}
+function hintAt(t){let r=null;for(const h of hints())if(h.t<=t+.05)r=h.c;return r}
+
+/* ---------- timeline ---------- */
+$('#rec').onclick=()=>{
+  const n=curName();if(!n)return;
+  const s=song();s.timeline=s.timeline||[];
+  s.timeline.push({t:Math.round(player.time()*10)/10,c:n,s:[...board]});
+  s.timeline.sort((a,b)=>a.t-b.t);touch(s);renderTL();renderPlaceChips();
+  $('#rec').textContent='✓ 記録しました';setTimeout(()=>$('#rec').textContent='● 今の時間に記録',900);
+};
+function renderTL(){
+  const s=song();const tl=s.timeline||[];const show=$('#showHints').checked;
+  const rows=tl.map((x,i)=>({...x,i,k:'r'}));
+  if(show)hints().forEach(h=>rows.push({t:h.t,c:h.c,k:'h'}));
+  rows.sort((a,b)=>a.t-b.t||(a.k==='r'?-1:1));
+  $('#tl').innerHTML=rows.map(x=>x.k==='r'
+    ?`<li data-i="${x.i}"><button class="t" data-seek="${x.t}">${fmt(x.t)}</button><span class="c">${esc(x.c)}${capo()&&x.s?`<small>形 ${esc((detect(x.s.map((f,j)=>f<0?null:OPEN[j]+f).filter(m=>m!==null))||{}).name||'')}</small>`:''}</span><button data-pl="${x.i}" aria-label="鳴らす">▶</button><span class="row" style="gap:4px"><button data-ld="${x.i}" aria-label="指板に出す">指板</button><button data-dl="${x.i}" aria-label="削除">×</button></span></li>`
+    :`<li class="hintrow"><button class="t" data-seek="${x.t}">${fmt(x.t)}</button><span class="c" style="font-size:16px">${esc(x.c)}<small>ヒント</small></span><span></span><button data-sh="${esc(x.c)}">形</button></li>`).join('');
+  $('#tlCount').textContent=tl.length+'件 記録';
+  $('#tlEmpty').hidden=tl.length>0;lastCur=-2;
+  const g=estimateKey(tl.map(x=>x.c));$('#keyGuess').textContent=g?`記録から推定したキー：${g}`:'';renderSuggest();
+}
+$('#tl').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;const s=song();
+  if(b.dataset.seek!==undefined){player.seek(+b.dataset.seek);return}
+  if(b.dataset.pl!==undefined){const x=s.timeline[+b.dataset.pl];if(x&&x.s){const keep=board;board=x.s;strum();board=keep}return}
+  if(b.dataset.ld!==undefined){const x=s.timeline[+b.dataset.ld];if(x&&x.s){board=[...x.s];renderBoard();strum()}return}
+  if(b.dataset.dl!==undefined){s.timeline.splice(+b.dataset.dl,1);touch(s);renderTL();renderPlaceChips();return}
+  if(b.dataset.sh!==undefined){const k=b.dataset.sh;const sh=shapeFor(k);if(sh){board=sh;renderBoard();strum()}}
+});
+$('#showHints').onchange=renderTL;
+
+/* ---------- tabs ---------- */
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));
+  ['tl','ly','set'].forEach(t=>$('#tab-'+t).hidden=t!==b.dataset.tab);
+});
+
+/* ---------- lyrics / sheet ---------- */
+function parseLine(l){const out=[];let pend=null;const re=/\[([^\]]*)\]|([\s\S])/gu;let m;
+  while((m=re.exec(l))){if(m[1]!==undefined){pend=pend?pend+' '+m[1]:m[1]}else{out.push({ch:m[2],c:pend});pend=null}}
+  if(pend)out.push({ch:'',c:pend});return out}
+const ser=items=>items.map(x=>(x.c?`[${x.c}]`:'')+x.ch).join('');
+let placing=false,placeChord=null;
+function renderPlaceChips(){
+  const s=song();const set=[];const cn=curName();if(cn)set.push(cn);
+  (s.timeline||[]).forEach(x=>{if(!set.includes(x.c))set.push(x.c)});
+  if(!placeChord||!set.includes(placeChord))placeChord=set[0]||null;
+  $('#placeChips').innerHTML=set.map(c=>`<button data-c="${esc(c)}" class="${c===placeChord?'on':''}">${esc(c)}</button>`).join('');
+}
+$('#placeChips').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;placeChord=b.dataset.c;placing=true;$('#placeBtn').classList.add('on');renderPlaceChips();renderSheet()});
+$('#placeBtn').onclick=()=>{placing=!placing;$('#placeBtn').classList.toggle('on',placing);renderSheet()};
+function renderSheet(){
+  const s=song();const lines=String(s.lyrics||'').split('\n');
+  const meta=[s.key?`Key ${s.key}`:'',s.capo?`カポ ${s.capo}`:'',s.bpm?`♩=${s.bpm}`:''].filter(Boolean).join('　');
+  let h=`<h3>${esc(s.title||'無題')}</h3><div class="meta">${esc(meta)}</div>`;
+  const tl=s.timeline||[];
+  if(tl.length){h+='<h4>コード進行（記録順）</h4><div class="prog">'+tl.map(x=>`<div>${esc(x.c)}<span>${fmtS(x.t)}</span></div>`).join('')+'</div>'}
+  if(String(s.lyrics||'').trim()){
+    h+='<h4>歌詞</h4>'+lines.map((l,li)=>{const it=parseLine(l);
+      if(!it.length)return `<p class="ly empty" data-l="${li}"><span class="c" data-l="${li}" data-i="0">&nbsp;</span></p>`;
+      return `<p class="ly" data-l="${li}">`+it.map((x,i)=>`<span class="c" data-l="${li}" data-i="${i}">${x.c?`<b data-rm="1">${esc(x.c)}</b>`:''}${x.ch===' '||x.ch===''?'&nbsp;':esc(x.ch)}</span>`).join('')+'</p>'}).join('');
+  }
+  $('#sheet').innerHTML=h;$('#sheet').classList.toggle('place',placing);
+}
+$('#sheet').addEventListener('click',e=>{
+  if(!placing)return;const sp=e.target.closest('.c[data-l]');if(!sp)return;
+  const s=song();const lines=String(s.lyrics||'').split('\n');const li=+sp.dataset.l,i=+sp.dataset.i;
+  const it=parseLine(lines[li]||'');
+  if(!it.length)it.push({ch:'',c:null});
+  if(e.target.dataset.rm)it[i].c=null;else if(placeChord)it[i].c=placeChord;
+  lines[li]=ser(it).replace(/\[\]/g,'');s.lyrics=lines.join('\n');$('#lyrics').value=s.lyrics;touch(s);renderSheet();
+});
+$('#lyrics').oninput=e=>{const s=song();s.lyrics=e.target.value;touch(s);renderSheet()};
+function chordPro(){const s=song();return [`{title: ${s.title||''}}`,s.key?`{key: ${s.key}}`:'',s.capo?`{capo: ${s.capo}}`:'',s.bpm?`{tempo: ${s.bpm}}`:'','',
+  (s.timeline||[]).length?'# コード進行: '+s.timeline.map(x=>x.c).join(' '):'','',s.lyrics||''].filter((x,i,a)=>x!==''||a[i-1]!=='').join('\n')}
+$('#copyBtn').onclick=async()=>{try{await navigator.clipboard.writeText(chordPro());$('#expMsg').textContent='コピーしました'}catch(_){$('#expMsg').textContent='コピーできませんでした'}};
+function loadScript(src){return new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=rej;document.head.appendChild(s)})}
+let pdfBlob=null;
+$('#pdfBtn').onclick=async()=>{
+  if(pdfBlob){const r=await saveFile(safe(song().title||'chord-sheet')+'.pdf',pdfBlob,'application/pdf');$('#expMsg').textContent=msg(r);pdfBlob=null;$('#pdfBtn').textContent='PDFで保存';return}
+  $('#expMsg').textContent='PDFを作成中…';
+  try{
+    if(!window.html2canvas)await loadScript('vendor/html2canvas.min.js');
+    if(!window.jspdf)await loadScript('vendor/jspdf.umd.min.js');
+    const was=placing;placing=false;renderSheet();
+    const el=$('#sheet');const cv=await html2canvas(el,{scale:2,backgroundColor:'#fffdf8'});
+    placing=was;renderSheet();
+    const pdf=new jspdf.jsPDF({unit:'mm',format:'a4'});const W=190,pageH=277;
+    const pxPerMm=cv.width/W;const sliceH=Math.floor(pageH*pxPerMm);
+    for(let y=0,p=0;y<cv.height;y+=sliceH,p++){
+      const c=document.createElement('canvas');c.width=cv.width;c.height=Math.min(sliceH,cv.height-y);
+      c.getContext('2d').drawImage(cv,0,y,cv.width,c.height,0,0,cv.width,c.height);
+      if(p)pdf.addPage();pdf.addImage(c.toDataURL('image/jpeg',.92),'JPEG',10,10,W,c.height/pxPerMm);
+    }
+    pdfBlob=pdf.output('blob');
+    $('#pdfBtn').textContent='できたPDFを保存';$('#expMsg').textContent='準備できました。もう一度押して保存してください';
+  }catch(err){$('#expMsg').textContent='PDFを作れませんでした'}
+};
+
+/* ---------- settings ---------- */
+const bind=(id,key,num)=>$(id).addEventListener('input',e=>{const s=song();s[key]=num?+e.target.value:e.target.value;touch(s);
+  if(key==='title')renderSongs();if(key==='url')renderLink();if(key==='hints')renderTL();if(key==='key')renderSuggest();renderSheet()});
+bind('#sTitle','title');bind('#sKey','key');bind('#sBpm','bpm',1);bind('#sCents','cents',1);bind('#sHints','hints');
+$('#sCents').addEventListener('input',()=>cache.clear());
+$('#hintToTl').onclick=()=>{const s=song();s.timeline=s.timeline||[];
+  hints().forEach(h=>{if(!s.timeline.some(x=>Math.abs(x.t-h.t)<.05))s.timeline.push({t:h.t,c:h.c,s:shapeFor(h.c)})});
+  s.timeline.sort((a,b)=>a.t-b.t);touch(s);renderTL();renderSheet();renderPlaceChips()};
+let delArm=false;
+$('#delSong').onclick=async()=>{
+  if(!delArm){delArm=true;$('#delMsg').textContent='もう一度押すと削除します';setTimeout(()=>{delArm=false;$('#delMsg').textContent=''},3000);return}
+  delArm=false;const id=curId;songs=songs.filter(s=>s.id!==id);
+  if(!songs.length)songs.push(blank());curId=songs[0].id;lsSet();renderSongs();loadSong();$('#delMsg').textContent='';
+};
+$('#songSel').onchange=e=>{curId=e.target.value;loadSong()};
+$('#newSong').onclick=()=>{const s=blank('新しい曲 '+(songs.length+1));songs.push(s);curId=s.id;touch(s);renderSongs();loadSong();
+  document.querySelector('.tabs button[data-tab=set]').click();$('#sTitle').focus();$('#sTitle').select()};
+
+/* ---------- boot ---------- */
+songs=lsGet()||[];curId=(()=>{try{return localStorage.getItem('mimi-cur')}catch(_){return null}})();
+if(!songs.length)songs.push(blank('はじめての曲'));
+if(!songs.some(s=>s.id===curId))curId=songs[0].id;
+renderSongs();loadSong();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+
+/* ---------- files ---------- */
+const safe=t=>String(t||'song').replace(/[\\/:*?"<>|]/g,'').trim()||'song';
+async function saveFile(filename,data,type){
+  const blob=data instanceof Blob?data:new Blob([data],{type});
+  try{const file=new File([blob],filename,{type:blob.type||type});
+    if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file]});return 'saved'}}
+  catch(e){if(e&&e.name==='AbortError')return 'declined'}
+  try{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=filename;document.body.appendChild(a);a.click();
+    setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);return 'saved'}catch(_){}
+  if(typeof data==='string'){try{await navigator.clipboard.writeText(data);return 'copied'}catch(_){}}
+  return 'fail';
+}
+const msg=r=>({saved:'書き出しました（共有メニューの「"ファイル"に保存」で保存できます）',declined:'キャンセルしました',copied:'ファイル保存ができないため、内容をコピーしました',fail:'書き出せませんでした'}[r]);
+$('#expSong').onclick=async()=>{const s=song();const r=await saveFile(safe(s.title)+'.mimi.json',JSON.stringify({app:'mimicopy',v:1,songs:[s]},null,1),'application/json');$('#fileMsg').textContent=msg(r)};
+$('#expAll').onclick=async()=>{const d=new Date();const ds=`${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}`;
+  const r=await saveFile(`耳コピ帳_全曲_${ds}.mimi.json`,JSON.stringify({app:'mimicopy',v:1,songs},null,1),'application/json');$('#fileMsg').textContent=msg(r)};
+$('#expTxt').onclick=async()=>{const s=song();const r=await saveFile(safe(s.title)+'.txt',chordPro(),'text/plain');$('#fileMsg').textContent=msg(r)};
+$('#impBtn').onclick=()=>$('#impFile').click();
+$('#impFile').onchange=async e=>{
+  let add=0,upd=0,bad=0,last=null;
+  for(const f of e.target.files){
+    try{const j=JSON.parse(await f.text());const list=Array.isArray(j)?j:(j.songs||[j]);
+      for(const x of list){
+        if(!x||typeof x!=='object'||!x.id){bad++;continue}
+        const s={...blank(),...x,timeline:Array.isArray(x.timeline)?x.timeline.filter(t=>t&&isFinite(t.t)).map(t=>({t:+t.t,c:String(t.c||''),s:Array.isArray(t.s)&&t.s.length===6?t.s.map(n=>+n):null})):[]};
+        ['title','key','url','hints','lyrics'].forEach(k=>s[k]=String(s[k]??''));['bpm','cents','capo','updated','created'].forEach(k=>s[k]=+s[k]||0);
+        const i=songs.findIndex(o=>o.id===s.id);if(i>=0){songs[i]=s;upd++}else{songs.push(s);add++}last=s.id;
+      }
+    }catch(_){bad++}
+  }
+  e.target.value='';
+  if(last){curId=last;lsSet();renderSongs();loadSong()}
+  $('#fileMsg').textContent=`読み込み：追加${add}曲・上書き${upd}曲`+(bad?`・読めなかったもの${bad}件`:'');
+};
+}
+</script>
+</body>
+</html>
