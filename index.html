@@ -24,6 +24,8 @@ button,select,input,textarea{font:inherit;font-size:16px;color:inherit}
 button{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer}
 button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}
+button:active,.btn:active{transform:scale(.96);filter:brightness(.92)}
+button,.btn{transition:transform .06s;-webkit-tap-highlight-color:transparent}
 button,.btn{display:inline-flex;align-items:center;justify-content:center}
 .btn{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer}
 .btn.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}
@@ -126,7 +128,8 @@ header h1 span{color:var(--acc2)}
 <style>
 #boardCard{background:var(--wood2);border-color:var(--wood2);color:var(--bone)}
 #boardCard button{background:#3a2a20;border-color:#55402f;color:var(--bone)}
-#boardCard button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+#boardCard button.pri,#boardCard button.playing{background:var(--acc);border-color:var(--acc);color:#fff}
+#boardCard button:active{background:var(--acc);border-color:var(--acc);color:#fff}
 #boardCard .small{color:#bfae95}
 #chordName{font:700 52px/1.05 "Space Grotesk",sans-serif;letter-spacing:-.01em;min-height:56px}
 #chordSub{font-size:14px;color:#bfae95;min-height:22px}
@@ -452,6 +455,8 @@ $('#arp').onclick=()=>{
   const pat=hi.length?[low,a,b,a,c,a,b,a]:[low,low,low,low,low,low,low,low];
   const step=60/(+song().bpm||100)/2;
   pat.forEach((s,i)=>{pluck(midiOf(s,board[s]),i*step,.45);flash(s,i*step)});
+  const btn=$('#arp');btn.classList.add('playing');btn.textContent='再生中…';clearTimeout(btn._t);
+  btn._t=setTimeout(()=>{btn.classList.remove('playing');btn.textContent='アルペジオ'},pat.length*step*1000+200);
 };
 $('#clearB').onclick=()=>{board=[-1,-1,-1,-1,-1,-1];renderBoard()};
 /* key & next-chord suggestions */
@@ -673,6 +678,7 @@ if(!songs.length)songs.push(blank('はじめての曲'));
 if(!songs.some(s=>s.id===curId))curId=songs[0].id;
 applyMix();
 renderSongs();loadSong();
+document.addEventListener('touchstart',()=>{},{passive:true}); // iOSで:activeを効かせる
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 
 /* ---------- files ---------- */
