@@ -24,6 +24,11 @@ button,select,input,textarea{font:inherit;font-size:16px;color:inherit}
 button{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer}
 button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}
+button,.btn{display:inline-flex;align-items:center;justify-content:center}
+.btn{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}
+.vh{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;clip:rect(0 0 0 0)}
+.vh:focus-visible+label{outline:3px solid var(--acc);outline-offset:2px}
 button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 select,input[type=text],input[type=number],input[type=url],textarea{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:8px 10px}
 .num{font-family:"Space Grotesk",system-ui,sans-serif;font-variant-numeric:tabular-nums}
@@ -75,7 +80,7 @@ header h1 span{color:var(--acc2)}
 <section class="card" id="playerCard">
   <h2>音源</h2>
   <div class="row">
-    <label class="row" style="gap:6px"><button id="pickBtn" type="button" class="pri">ファイルを開く</button><input id="file" type="file" accept="audio/*,video/*" hidden></label>
+    <input id="file" class="vh" type="file" accept="audio/*,video/*,.mp3,.m4a,.aac,.wav,.mp4,.mov"><label for="file" id="pickBtn" class="btn pri" role="button" tabindex="0">ファイルを開く</label>
     <span id="srcName" class="small">mp3・録音・画面収録（.mov/.mp4）</span>
   </div>
   <div class="row" style="margin-top:8px">
@@ -236,7 +241,7 @@ label.f input,label.f select{color:var(--ink)}
       <button id="expSong" class="pri">この曲を書き出す</button>
       <button id="expAll">全曲を書き出す</button>
       <button id="expTxt">譜面テキスト（.txt）</button>
-      <button id="impBtn">ファイルから読み込む</button><input id="impFile" type="file" accept=".json,application/json" multiple hidden>
+      <input id="impFile" class="vh" type="file" accept=".json,application/json,text/plain" multiple><label for="impFile" id="impBtn" class="btn" role="button" tabindex="0">ファイルから読み込む</label>
     </div>
     <p class="small" id="fileMsg"></p>
     <hr style="border:0;border-top:1px solid var(--line);margin:16px 0">
@@ -457,16 +462,19 @@ const player={
   rate:r=>{if(mode==='yt'&&ytReady){const av=yt.getAvailablePlaybackRates?.()||[r];const n=av.reduce((a,b)=>Math.abs(b-r)<Math.abs(a-r)?b:a,av[0]);yt.setPlaybackRate(n)}else v.playbackRate=r}
 };
 function useFile(){if(yt){try{yt.pauseVideo()}catch(_){}}$('#ytWrap').classList.remove('show');mode='file'}
-$('#pickBtn').onclick=()=>$('#file').click();
+$('#pickBtn').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('#file').click()}};
 $('#file').onchange=e=>{
   const f=e.target.files[0];if(!f)return;useFile();
   if(v.src)URL.revokeObjectURL(v.src);
   v.src=URL.createObjectURL(f);v.load();
-  $('#srcName').textContent=f.name;
-  v.classList.toggle('show',/^video\//.test(f.type));
+  $('#srcName').textContent=f.name+'（読み込み中…）';
+  v.classList.toggle('show',/^video\//.test(f.type)||/\.(mp4|mov|m4v)$/i.test(f.name));
+  clearTimeout(window._ldT);window._ldT=setTimeout(()=>{if(!(v.duration>0))$('#srcName').textContent=f.name+'（再生ボタンで読み込みます）'},2500);
+  e.target.value='';
   v.playbackRate=+$('#rate').value;try{v.preservesPitch=true;v.webkitPreservesPitch=true}catch(_){}
 };
-v.onloadedmetadata=()=>{$('#seek').max=v.duration||1;$('#tdur').textContent='/ '+fmtS(v.duration)};
+v.onloadedmetadata=()=>{$('#seek').max=v.duration||1;$('#tdur').textContent='/ '+fmtS(v.duration);$('#srcName').textContent=$('#srcName').textContent.replace(/（.*?）$/,'')};
+v.onerror=()=>{if(mode!=='file')return;const c=v.error&&v.error.code;$('#srcName').textContent='このファイルは再生できませんでした'+(c===4?'（形式に未対応）':c?`（エラー${c}）`:'')};
 const ytId=u=>{const m=String(u).match(/(?:youtu\.be\/|[?&]v=|\/shorts\/|\/embed\/|\/live\/)([\w-]{11})/);return m?m[1]:(/^[\w-]{11}$/.test(String(u).trim())?String(u).trim():null)};
 let ytApi=null;
 function loadYTApi(){if(ytApi)return ytApi;ytApi=new Promise((res,rej)=>{window.onYouTubeIframeAPIReady=res;const s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';s.onerror=rej;document.head.appendChild(s)});return ytApi}
@@ -480,7 +488,7 @@ async function openYT(url,auto){
     onStateChange:e=>{$('#play').textContent=e.data===1?'一時停止':'再生';if(e.data===1||e.data===5){$('#seek').max=player.dur()||1;$('#tdur').textContent='/ '+fmtS(player.dur())}}}});
 }
 $('#ytBtn').onclick=()=>{const u=$('#ytUrl').value.trim();const s=song();s.url=u;touch(s);renderLink();openYT(u)};
-$('#play').onclick=()=>{ctx();if(mode==='none')return $('#pickBtn').click();player.paused()?player.play():player.pause()};
+$('#play').onclick=()=>{ctx();if(mode==='none'){$('#srcName').textContent='先に「ファイルを開く」かYouTubeのURLを読み込んでください';return}player.paused()?player.play():player.pause()};
 v.onplay=()=>$('#play').textContent='一時停止';v.onpause=()=>$('#play').textContent='再生';
 $('#back5').onclick=()=>player.seek(player.time()-5);
 $('#fwd5').onclick=()=>player.seek(Math.min(player.dur(),player.time()+5));
@@ -654,7 +662,7 @@ $('#expSong').onclick=async()=>{const s=song();const r=await saveFile(safe(s.tit
 $('#expAll').onclick=async()=>{const d=new Date();const ds=`${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}`;
   const r=await saveFile(`耳コピ帳_全曲_${ds}.mimi.json`,JSON.stringify({app:'mimicopy',v:1,songs},null,1),'application/json');$('#fileMsg').textContent=msg(r)};
 $('#expTxt').onclick=async()=>{const s=song();const r=await saveFile(safe(s.title)+'.txt',chordPro(),'text/plain');$('#fileMsg').textContent=msg(r)};
-$('#impBtn').onclick=()=>$('#impFile').click();
+$('#impBtn').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('#impFile').click()}};
 $('#impFile').onchange=async e=>{
   let add=0,upd=0,bad=0,last=null;
   for(const f of e.target.files){
