@@ -73,6 +73,11 @@ header h1 span{color:var(--acc2)}
 #ytWrap.show{display:block}
 #ytWrap iframe,#yt{position:absolute;inset:0;width:100%;height:100%}
 #hintNow{font-size:14px;color:var(--mut)}
+.mix{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px 16px;margin:0 0 8px}
+.mix label{display:grid;grid-template-columns:auto minmax(0,1fr) 2.4em;gap:8px;align-items:center;font-size:14px;color:var(--mut)}
+.mix input{accent-color:var(--acc);height:32px;width:100%}
+.mix span{text-align:end;font-size:13px}
+@media(max-width:420px){.mix{grid-template-columns:minmax(0,1fr)}}
 #hintNow b{color:var(--ink);font-size:18px}
 </style>
 <main class="wrap grid">
@@ -95,6 +100,11 @@ header h1 span{color:var(--acc2)}
   </div>
   <input id="seek" type="range" min="0" max="1" step="0.01" value="0" aria-label="再生位置">
   <div class="loopbar"><i id="loopVis" style="display:none"></i></div>
+  <div class="mix">
+    <label>音源<input type="range" id="volSrc" min="0" max="100" value="80" aria-label="音源の音量"><span class="num" id="volSrcT">80</span></label>
+    <label>指板<input type="range" id="volFb" min="0" max="200" value="100" aria-label="指板の音量"><span class="num" id="volFbT">100</span></label>
+  </div>
+  <p class="small" id="mixNote" hidden style="margin:-4px 0 8px">YouTubeの音量はiPhoneでは変えられないため、指板側で調整してください。</p>
   <div class="row">
     <button id="back5" aria-label="5秒戻る">−5秒</button>
     <button id="play" class="pri" style="min-width:88px">再生</button>
@@ -332,8 +342,20 @@ function detect(midis){
 }
 
 /* ---------- audio ---------- */
-let ac=null;const cache=new Map();
-function ctx(){if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)()}if(ac.state==='suspended')ac.resume();return ac}
+let ac=null,fbGain=null,srcGain=null,srcNode=null;const cache=new Map();
+const mixGet=()=>{try{return JSON.parse(localStorage.getItem('mimi-mix')||'null')||{src:80,fb:100}}catch(_){return {src:80,fb:100}}};
+let mix=mixGet();
+function ctx(){if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)();fbGain=ac.createGain();fbGain.connect(ac.destination);srcGain=ac.createGain();srcGain.connect(ac.destination);applyMix()}
+  if(ac.state==='suspended')ac.resume();return ac}
+function routeSrc(){ctx();if(!srcNode){try{srcNode=ac.createMediaElementSource($('#vid'));srcNode.connect(srcGain)}catch(_){}}applyMix()}
+function applyMix(){
+  if(fbGain)fbGain.gain.value=mix.fb/100;
+  if(srcGain)srcGain.gain.value=mix.src/100;
+  if(!srcNode){try{$('#vid').volume=mix.src/100}catch(_){}}
+  try{if(yt&&ytReady)yt.setVolume(mix.src)}catch(_){}
+  $('#volSrc').value=mix.src;$('#volFb').value=mix.fb;$('#volSrcT').textContent=mix.src;$('#volFbT').textContent=mix.fb;
+}
+['Src','Fb'].forEach(k=>$('#vol'+k).addEventListener('input',e=>{mix[k.toLowerCase()]=+e.target.value;applyMix();try{localStorage.setItem('mimi-mix',JSON.stringify(mix))}catch(_){}}));
 function pluck(midi,when=0,gain=.5){
   const a=ctx();const cents=+song().cents||0;
   const f=440*2**((midi-69+cents/100)/12);const key=Math.round(f*10);
@@ -348,7 +370,7 @@ function pluck(midi,when=0,gain=.5){
   }
   const s=a.createBufferSource();s.buffer=buf;const g=a.createGain();g.gain.value=gain;
   const lp=a.createBiquadFilter();lp.type='lowpass';lp.frequency.value=3200;
-  s.connect(lp).connect(g).connect(a.destination);s.start(a.currentTime+when);
+  s.connect(lp).connect(g).connect(fbGain);s.start(a.currentTime+when);
 }
 
 /* ---------- state ---------- */
@@ -464,7 +486,7 @@ const player={
 function useFile(){if(yt){try{yt.pauseVideo()}catch(_){}}$('#ytWrap').classList.remove('show');mode='file'}
 $('#pickBtn').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('#file').click()}};
 $('#file').onchange=e=>{
-  const f=e.target.files[0];if(!f)return;useFile();
+  const f=e.target.files[0];if(!f)return;useFile();routeSrc();$('#mixNote').hidden=true;
   if(v.src)URL.revokeObjectURL(v.src);
   v.src=URL.createObjectURL(f);v.load();
   $('#srcName').textContent=f.name+'（読み込み中…）';
@@ -480,11 +502,11 @@ let ytApi=null;
 function loadYTApi(){if(ytApi)return ytApi;ytApi=new Promise((res,rej)=>{window.onYouTubeIframeAPIReady=res;const s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';s.onerror=rej;document.head.appendChild(s)});return ytApi}
 async function openYT(url,auto){
   const id=ytId(url);if(!id){if(!auto)$('#srcName').textContent='YouTubeのURLを読み取れませんでした';return}
-  v.pause();v.classList.remove('show');mode='yt';ytReady=false;$('#ytWrap').classList.add('show');$('#srcName').textContent='YouTubeを読み込み中…';
+  v.pause();v.classList.remove('show');mode='yt';$('#mixNote').hidden=!/iP(hone|ad|od)|Macintosh.*Mobile/.test(navigator.userAgent)&&!(navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent));ytReady=false;$('#ytWrap').classList.add('show');$('#srcName').textContent='YouTubeを読み込み中…';
   try{await loadYTApi()}catch(_){$('#srcName').textContent='YouTubeに接続できませんでした（オフライン？）';return}
   if(yt){yt.cueVideoById(id);ytReady=true;$('#srcName').textContent='YouTube';return}
   yt=new YT.Player('yt',{videoId:id,playerVars:{playsinline:1,rel:0,modestbranding:1},events:{
-    onReady:()=>{ytReady=true;$('#srcName').textContent='YouTube';player.rate(+$('#rate').value)},
+    onReady:()=>{ytReady=true;$('#srcName').textContent='YouTube';player.rate(+$('#rate').value);applyMix()},
     onStateChange:e=>{$('#play').textContent=e.data===1?'一時停止':'再生';if(e.data===1||e.data===5){$('#seek').max=player.dur()||1;$('#tdur').textContent='/ '+fmtS(player.dur())}}}});
 }
 $('#ytBtn').onclick=()=>{const u=$('#ytUrl').value.trim();const s=song();s.url=u;touch(s);renderLink();openYT(u)};
@@ -642,6 +664,7 @@ $('#newSong').onclick=()=>{const s=blank('新しい曲 '+(songs.length+1));songs
 songs=lsGet()||[];curId=(()=>{try{return localStorage.getItem('mimi-cur')}catch(_){return null}})();
 if(!songs.length)songs.push(blank('はじめての曲'));
 if(!songs.some(s=>s.id===curId))curId=songs[0].id;
+applyMix();
 renderSongs();loadSong();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 
